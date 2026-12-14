@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MediStock Rx</title>
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+<meta name="description" content="MediStock Rx is a cloud-based pharmacy inventory, expiry tracking and generic substitution system for independent drugstores.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+:root{--bg:#EAF6FB;--card:#fff;--ink:#1E3B34;--mut:#456357;--line:#CFE3E0;--pri:#2B6CA3;--onpri:#fff;--sb:#516B57;--okb:#7ED0A9;--ok:#0F3D26;--wnb:#FFCF97;--wn:#5E2C00;--erb:#EC6608;--er:#1A0F00;--ert:#B34700;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F1D1B;--card:#172B29;--ink:#E9F4F0;--mut:#A5C4BC;--line:#2D4A46;--pri:#55A4CA;--onpri:#0A1F1A;--sb:#243A2D;--okb:#1F4A38;--ok:#9BE3C0;--wnb:#5A3A0A;--wn:#FFCF97;--ert:#FFAD4C}}
+:root[data-theme="dark"]{--bg:#0F1D1B;--card:#172B29;--ink:#E9F4F0;--mut:#A5C4BC;--line:#2D4A46;--pri:#55A4CA;--onpri:#0A1F1A;--sb:#243A2D;--okb:#1F4A38;--ok:#9BE3C0;--wnb:#5A3A0A;--wn:#FFCF97;--ert:#FFAD4C}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif}
+h1{font-size:24px;font-weight:700;margin:0}h2{font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.mut{color:var(--mut);font-size:13px}.tw{color:var(--wn)}.te{color:var(--ert)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-size:12px;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px 8px;border-bottom:1px solid var(--line)}
+.bd{padding:4px 10px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;display:inline-block}
+.ok{background:var(--okb);color:var(--ok)}.wn{background:var(--wnb);color:var(--wn)}.er{background:var(--erb);color:var(--er)}
+.al{background:var(--wnb);color:var(--wn);border-radius:8px;padding:12px 16px;font-size:14px}
+.btn{background:var(--pri);color:var(--onpri);border:1px solid var(--pri);border-radius:8px;padding:10px 16px;font-size:14px;font-weight:600;min-height:44px;cursor:pointer}
+.btn.g{background:transparent;color:var(--pri)}.btn.dl{color:var(--ert);border-color:var(--ert)}
+.in{border:1px solid var(--mut);border-radius:8px;padding:10px 12px;font-size:14px;background:var(--card);color:var(--ink);width:100%;min-height:44px;box-sizing:border-box}
+.lb{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.sb{background:var(--sb)}.sb button{color:#EEF6EF;background:none;border:0;text-align:left;padding:12px;border-radius:8px;font-size:14px;white-space:nowrap;min-height:44px;cursor:pointer}
+.sb button.on{background:#A9E1F5;color:#12302D}
+.bar{background:var(--pri)}.barbg{background:var(--line)}
+.toast{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;z-index:20;font-size:14px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/* EDIT ME: demo password and starting accounts
+Roles: Admin, Pharmacist, Pharmacy Assistant, Inventory Staff */
+const APP_NAME='MediStock Rx';
+const DEMO_PASSWORD='demo123';
+/* Leave API_URL empty to run the offline demo (data stays in the browser).
+   After deploying the API on Azure, set it, e.g. 'https://medistock-api.azurewebsites.net' (no trailing slash). */
+const API_URL='';
+const live=!!API_URL;
+/* Starter brand-to-generic list for the offline demo. The live app loads it from the database (generic_reference). */
+const REF=[['Biogesic','Paracetamol'],['Tempra','Paracetamol'],['Medicol','Ibuprofen'],['Dolfenal','Mefenamic acid'],['Cozaar','Losartan'],['Glucophage','Metformin'],['Zyrtec','Cetirizine'],['Amoxil','Amoxicillin'],['Losec','Omeprazole'],['Norvasc','Amlodipine'],['Lipitor','Atorvastatin'],['Ventolin','Salbutamol'],['Mucosolvan','Ambroxol'],['Diatabs','Loperamide'],['Claritin','Loratadine']].map(x=>({brand:x[0],generic:x[1]}));
+let TOKEN=null;try{TOKEN=sessionStorage.getItem('msrx_t')}catch(e){}
+const call=async(m,p,b)=>{let r;try{r=await fetch(API_URL+'/api'+p,{method:m,headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},body:b?JSON.stringify(b):undefined})}catch(e){throw new Error('Cannot reach the server. Check your internet connection.')}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong.');return j};
+const USERS=[
+ {id:1,name:'Zsara June Payod',email:'admin@medistock.ph',role:'Admin'}
+];
+/* =============================================================== */
+const h=React.createElement,{useState,useEffect}=React;
+const D=(c,...k)=>h('div',{className:c},...k);
+const iso=d=>d.toISOString().slice(0,10);
+const plus=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
+const days=e=>Math.round((new Date(e)-new Date(iso(new Date())))/864e5);
+const M=(id,brand,generic,strength,batch,qty,reorder,d)=>({id,brand,generic,strength,form:'Tablet',batch,qty,reorder,expiry:plus(d)});
+const SEED=[M(1,'Biogesic','Paracetamol','500 mg','B-2301',12,20,120),M(2,'Paracetamol','Paracetamol','500 mg','B-2302',180,40,300),M(3,'Amoxil','Amoxicillin','500 mg','B-2214',64,25,29),M(4,'Cozaar','Losartan','50 mg','B-2190',40,15,47),M(5,'Losartan','Losartan','50 mg','B-2250',70,20,250),M(6,'Glucophage','Metformin','500 mg','B-2231',120,40,230),M(7,'Zyrtec','Cetirizine','10 mg','B-2260',8,15,300),M(8,'Ambroxol','Ambroxol','30 mg','B-1988',14,10,-12)];
+const L=(d,med,type,qty,reason,by)=>({id:'s'+d+med,at:plus(-d)+'T09:00:00',med,type,qty,reason,by});
+const SEED_LOG=[L(1,'Zyrtec 10 mg','out',4,'Stock out','Ana Reyes'),L(3,'Biogesic 500 mg','out',30,'Stock out','Juan Dela Cruz'),L(5,'Glucophage 500 mg','in',100,'Stock in','Maria Santos'),L(8,'Amoxil 500 mg','in',60,'Stock in','Juan Dela Cruz')];
+const NAV=[['dash','Dashboard'],['inv','Inventory'],['add','Add Medicine'],['exp','Expiry Tracking'],['gen','Generic Substitution'],['stock','Stock Management'],['rep','Reports'],['users','User Management']];
+const ACC={'Admin':'dash inv add exp gen stock rep users','Pharmacist':'dash inv add exp gen stock rep','Pharmacy Assistant':'dash inv gen','Inventory Staff':'dash inv add exp stock'};
+const load=()=>{try{const s=localStorage.getItem('msrx');return s?JSON.parse(s):null}catch(e){return null}};
+const save=d=>{try{localStorage.setItem('msrx',JSON.stringify(d))}catch(e){}};
+const st=m=>{const d=days(m.expiry);if(d<0)return['er','Expired'];if(d<=30)return['er','Expires in '+d+' days'];if(m.qty<=m.reorder)return['wn','Low stock'];if(d<=90)return['wn','Expires in '+d+' days'];return['ok','In stock']};
+const Bd=s=>h('span',{className:'bd '+s[0]},s[1]);
+const T=(hd,rows)=>h('div',{className:'overflow-x-auto'},h('table',null,h('thead',null,h('tr',null,hd.map((x,i)=>h('th',{key:i},x)))),h('tbody',null,rows.map((r,i)=>h('tr',{key:i},r.map((c,j)=>h('td',{key:j},c)))))));
+const C=(c,...k)=>h('section',{className:'card '+c},...k);
+const H=t=>h('h2',{className:'font-semibold mb-3'},t);
+const B=(t,f,c)=>h('button',{className:'btn '+(c||''),onClick:f,type:'button'},t);
+const F=(l,k,f,s,t)=>h('label',{className:'lb'},l,h('input',{className:'in',type:t||'text',value:f[k],onChange:e=>s({...f,[k]:e.target.value})}));
+const Sel=(l,v,s,o)=>h('label',{className:'lb'},l,h('select',{className:'in',value:v,onChange:e=>s(e.target.value)},o.map(x=>h('option',{key:x[0],value:x[0]},x[1]))));
+const Err=e=>e?h('p',{className:'te text-sm',role:'alert'},e):null;
+
+function Dash({meds,go,store,admin,act,nu,say}){
+ const ex=meds.filter(m=>days(m.expiry)<0),so=meds.filter(m=>days(m.expiry)>=0&&days(m.expiry)<=90).sort((a,b)=>days(a.expiry)-days(b.expiry)),lo=meds.filter(m=>m.qty<=m.reorder);
+ const k=[['Total items',meds.length,''],['Low stock',lo.length,'tw'],['Expiring in 90 days',so.length,'tw'],['Expired',ex.length,'te']];
+ return D('space-y-5',h('h1',null,'Dashboard'),live&&store?h(PlanCard,{key:store.plan+store.extra,store,admin,act,nu,say}):null,
+  (ex.length||lo.length)?h('div',{className:'al',role:'status'},lo.length+' low-stock item(s) and '+ex.length+' expired medicine(s). ',h('button',{className:'underline',onClick:()=>go('exp')},'Review expiry tracking')):null,
+  D('grid grid-cols-2 lg:grid-cols-4 gap-4',k.map(x=>h('section',{key:x[0],className:'card'},h('small',{className:'mut'},x[0]),h('p',{className:'text-3xl font-bold '+x[2]},x[1])))),
+  D('grid lg:grid-cols-3 gap-4',C('lg:col-span-2',H('Expiring soon'),T(['Medicine','Batch','Expiry','Status'],so.slice(0,5).map(m=>[m.brand+' '+m.strength,m.batch,m.expiry,Bd(st(m))]))),
+   C('',H('Low stock'),T(['Medicine','Left','Reorder'],lo.map(m=>[m.brand+' '+m.strength,m.qty,m.reorder])))));
+}
+function Inv({meds,setM,log,act,can,admin,setEdit,go,say}){
+ const[q,setQ]=useState(''),[del,setDel]=useState(null);
+ const r=meds.filter(m=>(m.brand+' '+m.generic).toLowerCase().includes(q.toLowerCase()));
+ return D('space-y-5',D('flex flex-wrap gap-3 items-center justify-between',h('h1',null,'Medicine Inventory'),can('add')&&B('Add medicine',()=>{setEdit(null);go('add')})),
+  h('input',{className:'in max-w-sm','aria-label':'Search medicine',placeholder:'Search medicine',value:q,onChange:e=>setQ(e.target.value)}),
+  C('',r.length?T(['Medicine','Generic name','Stock','Expiry','Status','Actions'],r.map(m=>[m.brand+' '+m.strength,m.generic,m.qty,m.expiry,Bd(st(m)),
+   D('flex gap-2',can('add')&&B('Edit',()=>{setEdit(m);go('add')},'g'),admin&&(del===m.id?B('Confirm delete',()=>{act(()=>{setM(a=>a.filter(x=>x.id!==m.id));if(m.qty>0)log(m.brand+' '+m.strength,'out',m.qty,'Deleted from inventory')},'DELETE','/medicines/'+m.id);setDel(null);say('Medicine deleted')},'g dl'):B('Delete',()=>setDel(m.id),'g dl')))])):h('p',{className:'mut'},'No medicines match your search. Clear it or add a new medicine.')));
+}
+function Form({edit,setM,log,act,go,say}){
+ const[f,s]=useState(edit||{brand:'',generic:'',strength:'',form:'Tablet',batch:'',qty:'',reorder:'',expiry:''}),[err,setErr]=useState('');
+ const save=()=>{
+  if(!f.brand||!f.generic||!f.strength||!f.batch||!f.expiry||f.qty===''||f.reorder==='')return setErr('Fill in every field before saving.');
+  const m={...f,qty:+f.qty,reorder:+f.reorder};
+  if(m.qty<0||m.reorder<0)return setErr('Quantity and reorder level cannot be negative.');
+  act(()=>{edit?setM(a=>a.map(x=>x.id===edit.id?m:x)):setM(a=>[...a,{...m,id:Date.now()}]);
+  const nm=m.brand+' '+m.strength;if(edit){const d=m.qty-edit.qty;if(d)log(nm,d>0?'in':'out',Math.abs(d),'Quantity edited')}else if(m.qty>0)log(nm,'in',m.qty,'New medicine added')},edit?'PUT':'POST',edit?'/medicines/'+edit.id:'/medicines',m);
+  say(edit?'Medicine updated':'Medicine added');go('inv')};
+ return D('space-y-5',h('h1',null,edit?'Edit Medicine':'Add Medicine'),C('',D('grid sm:grid-cols-2 lg:grid-cols-3 gap-4',F('Brand name','brand',f,s),F('Generic name','generic',f,s),F('Strength','strength',f,s),F('Dosage form','form',f,s),F('Batch number','batch',f,s),F('Quantity','qty',f,s,'number'),F('Reorder level','reorder',f,s,'number'),F('Expiry date','expiry',f,s,'date'))),
+  Err(err),D('flex gap-3 justify-end',B('Cancel',()=>go('inv'),'g'),B('Save medicine',save)));
+}
+function Exp({meds,setM,log,act,wo,setWo,can,say}){
+ const[wc,setWc]=useState(null);
+ const g=[['Expired',d=>d<0],['Within 30 days',d=>d>=0&&d<=30],['31 to 90 days',d=>d>30&&d<=90]];
+ return D('space-y-5',h('h1',null,'Expiry Tracking'),g.map(([t,f])=>{const r=meds.filter(m=>f(days(m.expiry)));
+  return h('section',{key:t,className:'card'},H(t+' ('+r.length+')'),r.length?T(['Medicine','Batch','Expiry','Qty','Status','Action'],r.map(m=>[m.brand+' '+m.strength,m.batch,m.expiry,m.qty,Bd(st(m)),can('add')&&(wc===m.id?D('flex gap-2',B('Confirm write off',()=>{setWc(null);act(()=>{setM(a=>a.filter(x=>x.id!==m.id));setWo(l=>[{...m,woAt:new Date().toISOString()},...l]);if(m.qty>0)log(m.brand+' '+m.strength,'out',m.qty,'Written off (expired or expiring)')},'POST','/medicines/'+m.id+'/write-off');say('Written off. You can undo it in the list below.')},'g dl'),B('Cancel',()=>setWc(null),'g')):B('Write off',()=>setWc(m.id),'g dl'))])):h('p',{className:'mut'},'Nothing in this range.'))}),h('section',{className:'card'},H('Written off ('+wo.length+')'),wo.length?T(['Medicine','Batch','Qty','Written off on','Action'],wo.map(w=>[w.brand+' '+w.strength,w.batch,w.qty,new Date(w.woAt).toLocaleDateString('en-PH',{dateStyle:'medium'}),can('add')&&B('Undo',()=>{const{woAt,...m}=w;act(()=>{setM(a=>[...a,m]);setWo(l=>l.filter(x=>x.id!==w.id));if(m.qty>0)log(m.brand+' '+m.strength,'in',m.qty,'Write-off undone')},'POST','/write-offs/'+w.id+'/undo');say('Write-off undone: medicine restored')},'g')])):h('p',{className:'mut'},'No written-off medicines. Anything you write off appears here, and you can undo it.')));
+}
+function Gen({meds,refs}){
+ const[q,setQ]=useState('Biogesic'),k=q.trim().toLowerCase(),has=t=>t.toLowerCase().includes(k),gs=[];
+ if(k)[...refs.filter(r=>has(r.brand+' '+r.generic)).map(r=>r.generic),...meds.filter(m=>has(m.brand+' '+m.generic)).map(m=>m.generic)].forEach(g=>{if(!gs.some(x=>x.toLowerCase()===g.toLowerCase()))gs.push(g)});
+ return D('space-y-5',h('h1',null,'Generic Substitute Search'),
+  h('input',{className:'in max-w-md','aria-label':'Brand or generic name',placeholder:'Type a brand or generic name',value:q,onChange:e=>setQ(e.target.value)}),
+  gs.length?gs.map(g=>{const own=meds.filter(m=>m.generic.toLowerCase()===g.toLowerCase()),br=refs.filter(r=>r.generic.toLowerCase()===g.toLowerCase()).map(r=>r.brand);
+   return h('section',{key:g,className:'card'},h('small',{className:'mut'},'Active ingredient'),h('h2',{className:'text-xl font-semibold'},g),br.length?h('p',{className:'mut mb-3'},'Known brands: '+br.join(', ')):null,
+    own.length?T(['Option','Type','Strength','Available'],own.map(m=>[m.brand,m.brand.toLowerCase()===m.generic.toLowerCase()?'Generic':'Brand',m.strength,days(m.expiry)<0?Bd(['er','Expired']):m.qty>0?m.qty:Bd(['er','Out of stock'])])):h('p',{className:'mut'},'None of these are in your inventory yet.'))}):h('p',{className:'mut'},'No match in the generic list or your inventory. Try Biogesic, Cozaar or Zyrtec.'),
+  h('div',{className:'al'},'The generic list is a starter reference and may be incomplete. Confirm any substitution with a licensed pharmacist before dispensing.'+(live?'':' This is only a DEMO.')));
+}
+function PlanCard({store,admin,act,nu,say}){
+ const[p,setP]=useState(store.plan),[x,setX]=useState(String(store.extra));
+ const PL=[['free','Free (₱0): inventory and expiry tracking, 50 medicines, 1 user'],['basic','Basic (₱199 a month): adds generic substitution, stock management, reports, staff accounts, 3 users'],['premium','Premium (₱399 a month): adds movement history, 10 users']];
+ return C('space-y-3',H('Your plan: '+store.plan.charAt(0).toUpperCase()+store.plan.slice(1)),
+  h('p',{className:'mut'},(admin?nu+' of ':'')+store.seats+' user seats'+(admin?' used':'')+'. Additional user accounts cost ₱50 per month.'),
+  admin?D('grid sm:grid-cols-2 gap-4',Sel('Change plan',p,setP,PL),h('label',{className:'lb'},'Additional user accounts',h('input',{className:'in',type:'number',min:0,value:x,onChange:e=>setX(e.target.value)}))):null,
+  admin?B('Save plan',()=>{act(()=>{},'PUT','/plan',{plan:p,extra_seats:+x});say('Saving plan')}):null,
+  admin?h('p',{className:'mut'},'Payments are not connected yet. Changing the plan here is for testing and does not bill anyone.'):null);
+}
+function Stock({meds,setM,log,act,say}){
+ const[id,setId]=useState(meds[0]?String(meds[0].id):''),[a,setA]=useState('in'),[n,setN]=useState(''),[err,setErr]=useState('');
+ const run=()=>{const q=+n,m=meds.find(x=>String(x.id)===id);if(!m)return setErr('Choose a medicine.');if(!(q>0))return setErr('Enter a quantity above 0.');if(a==='out'&&q>m.qty)return setErr('Only '+m.qty+' in stock.');
+  act(()=>{setM(l=>l.map(x=>x===m?{...x,qty:x.qty+(a==='in'?q:-q)}:x));log(m.brand+' '+m.strength,a,q,a==='in'?'Stock in':'Stock out')},'POST','/medicines/'+m.id+'/stock',{type:a,qty:q});setN('');setErr('');say('Stock updated')};
+ return D('space-y-5',h('h1',null,'Stock Management'),D('grid lg:grid-cols-3 gap-4',
+  C('space-y-3',H('Update stock'),Sel('Medicine',id,setId,meds.map(m=>[String(m.id),m.brand+' '+m.strength])),Sel('Action',a,setA,[['in','Stock in'],['out','Stock out']]),h('label',{className:'lb'},'Quantity',h('input',{className:'in',type:'number',value:n,onChange:e=>setN(e.target.value)})),Err(err),B('Update stock',run)),
+  C('lg:col-span-2',H('Stock levels'),T(['Medicine','On hand','Reorder at','Status'],[...meds].sort((x,y)=>(x.qty-x.reorder)-(y.qty-y.reorder)).map(m=>[m.brand+' '+m.strength,m.qty,m.reorder,Bd(m.qty<=m.reorder?['wn','Low stock']:['ok','OK'])])))));
+}
+function Rep({meds,hist,canHist}){
+ const[t,setT]=useState('inv'),[fl,setFl]=useState('all'),mx=Math.max(1,...meds.map(m=>m.qty));
+ const tabs=[['inv','Inventory report'],['exp','Expiration report'],['stk','Stock summary'],...(canHist?[['his','Movement history']]:[])],rows=hist.filter(x=>fl==='all'||x.type===fl);
+ return D('space-y-5',h('h1',null,'Reports'),D('flex flex-wrap gap-2',tabs.map(x=>h('button',{key:x[0],className:'btn '+(t===x[0]?'':'g'),onClick:()=>setT(x[0])},x[1]))),
+  t==='inv'?C('',T(['Medicine','Generic','Stock','Expiry','Status'],meds.map(m=>[m.brand+' '+m.strength,m.generic,m.qty,m.expiry,Bd(st(m))]))):
+  t==='exp'?C('',T(['Medicine','Batch','Expiry','Qty','Status'],meds.filter(m=>days(m.expiry)<=90).sort((a,b)=>days(a.expiry)-days(b.expiry)).map(m=>[m.brand+' '+m.strength,m.batch,m.expiry,m.qty,Bd(st(m))]))):
+  t==='stk'?C('space-y-2',H('Units on hand: '+meds.reduce((s,m)=>s+m.qty,0)),meds.map(m=>h('div',{key:m.id,className:'flex items-center gap-3 text-sm'},h('span',{className:'w-40 truncate'},m.brand+' '+m.strength),h('div',{className:'flex-1 h-3 rounded barbg'},h('div',{className:'h-3 rounded bar',style:{width:Math.round(m.qty/mx*100)+'%'}})),h('span',null,m.qty)))):C('',D('flex flex-wrap items-end gap-4 mb-3',h('label',{className:'lb'},'Show',h('select',{className:'in',value:fl,onChange:e=>setFl(e.target.value)},[['all','All movements'],['in','Stock in only'],['out','Stock out only']].map(o=>h('option',{key:o[0],value:o[0]},o[1])))),h('p',{className:'mut'},'In: '+hist.filter(x=>x.type==='in').reduce((a,x)=>a+x.qty,0)+' units · Out: '+hist.filter(x=>x.type==='out').reduce((a,x)=>a+x.qty,0)+' units')),rows.length?T(['Date and time','Medicine','Movement','Qty','Reason','By'],rows.map(x=>[new Date(x.at).toLocaleString('en-PH',{dateStyle:'medium',timeStyle:'short'}),x.med,Bd(x.type==='in'?['ok','In']:['wn','Out']),(x.type==='in'?'+':'−')+x.qty,x.reason,x.by])):h('p',{className:'mut'},'No movements yet. Add or update stock to see them here.')));
+}
+function Users({db,setDb,me,say,act}){
+ const[f,s]=useState({name:'',email:'',role:'Pharmacist',password:''}),[err,setErr]=useState(''),roles=Object.keys(ACC);
+ const up=(id,fn)=>setDb(d=>({...d,users:fn(d.users)}));
+ const add=()=>{if(!f.name||!/\S+@\S+/.test(f.email))return setErr('Enter a name and a valid email.');if(live&&(f.password||'').length<8)return setErr('The temporary password must be at least 8 characters.');if(db.users.some(u=>u.email===f.email))return setErr('That email already has an account.');
+  act(()=>up(0,u=>[...u,{...f,id:Date.now()}]),'POST','/users',f);s({name:'',email:'',role:'Pharmacist',password:''});setErr('');say('User added')};
+ return D('space-y-5',h('h1',null,'User Management'),
+  C('',H('System users'),T(['Name','Email','Role','Action'],db.users.map(u=>[u.name,u.email,u.id===me.id?u.role:h('select',{className:'in',style:{minWidth:170},'aria-label':'Role for '+u.name,value:u.role,onChange:e=>act(()=>up(0,l=>l.map(x=>x.id===u.id?{...x,role:e.target.value}:x)),'PUT','/users/'+u.id,{role:e.target.value})},roles.map(r=>h('option',{key:r},r))),u.id===me.id?'You':B('Remove',()=>{act(()=>up(0,l=>l.filter(x=>x.id!==u.id)),'DELETE','/users/'+u.id);say('User removed')},'g dl')])),live&&db.store?h('p',{className:'mut mt-3'},'Plan: '+db.store.plan+' · '+db.users.length+' of '+db.store.seats+' user seats used. Additional user accounts cost ₱50 per month.'):null),
+  C('',H('Add user'),D('grid sm:grid-cols-2 lg:grid-cols-4 gap-4',F('Name','name',f,s),F('Email','email',f,s),live&&F('Temporary password','password',f,s,'password'),Sel('Role',f.role,v=>s({...f,role:v}),roles.map(r=>[r,r]))),h('div',{className:'mt-3'},B('Add user',add)),Err(err)),
+  C('',H('Access permissions'),T(['Screen',...roles],NAV.map(([k,l])=>[l,...roles.map(r=>ACC[r].split(' ').includes(k)?'Yes':'No')])),h('p',{className:'mut mt-3'},'Only Admins can delete medicines.')));
+}
+function Login({users,on,reset}){
+ const[e,setE]=useState(users[0]?users[0].email:''),[err,setErr]=useState('');
+ const sub=ev=>{ev.preventDefault();const p=ev.target.elements.p.value,u=users.find(x=>x.email===e);u&&p===DEMO_PASSWORD?on(u):setErr('Wrong email or password. The demo password is '+DEMO_PASSWORD+'.')};
+ return D('min-h-screen md:flex',D('md:flex-1 p-8 md:p-20 flex flex-col justify-center gap-3 sb text-white',h('h1',{className:'text-4xl'},APP_NAME),h('p',{className:'max-w-sm',style:{color:'#EEF6EF'}},'Inventory, expiry tracking and generic substitution for independent drugstores.')),
+  D('md:flex-1 flex items-center justify-center p-6',h('form',{onSubmit:sub,className:'card w-full max-w-sm space-y-4'},h('h1',null,'Log in'),
+   h('label',{className:'lb'},'Email',h('input',{className:'in',type:'email',value:e,onChange:x=>setE(x.target.value)})),
+   h('label',{className:'lb'},'Password',h('input',{className:'in',type:'password',name:'p',defaultValue:DEMO_PASSWORD})),Err(err),
+   h('button',{className:'btn w-full',type:'submit'},'Log in'),
+   h('p',{className:'mut'},'Demo accounts:'),D('flex flex-wrap gap-2',users.map(u=>h('button',{key:u.id,type:'button',className:'btn g',onClick:()=>setE(u.email)},u.role))),
+   h('button',{type:'button',className:'mut underline',onClick:reset},'Reset demo data'))));
+}
+function LiveLogin({onAuth}){
+ const[mode,setMode]=useState('login'),[f,s]=useState({store:'',name:'',email:'',password:'',consent:false}),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ const reg=mode==='register';
+ const sub=async ev=>{ev.preventDefault();setBusy(true);setErr('');try{onAuth(await call('POST',reg?'/auth/register':'/auth/login',f))}catch(x){setErr(x.message)}setBusy(false)};
+ return D('min-h-screen md:flex',D('md:flex-1 p-8 md:p-20 flex flex-col justify-center gap-3 sb text-white',h('h1',{className:'text-4xl'},APP_NAME),h('p',{className:'max-w-sm',style:{color:'#EEF6EF'}},'Inventory, expiry tracking and generic substitution for independent drugstores.')),
+  D('md:flex-1 flex items-center justify-center p-6',h('form',{onSubmit:sub,className:'card w-full max-w-sm space-y-4'},h('h1',null,reg?'Register your drugstore':'Log in'),
+   reg&&F('Drugstore name','store',f,s),reg&&F('Your name','name',f,s),F('Email','email',f,s,'email'),F('Password'+(reg?' (min. 8 characters)':''),'password',f,s,'password'),reg&&h('label',{className:'flex gap-2 text-sm items-start'},h('input',{type:'checkbox',checked:f.consent,onChange:e=>s({...f,consent:e.target.checked}),style:{width:20,height:20,marginTop:2}}),'I agree that MediStock Rx may process my personal data under the Data Privacy Act of 2012 (RA 10173). It is used only to run the system and is not shared with third parties.'),Err(err),
+   h('button',{className:'btn w-full',type:'submit',disabled:busy},busy?'Please wait…':reg?'Create drugstore account':'Log in'),
+   h('button',{type:'button',className:'mut underline',onClick:()=>{setMode(reg?'login':'register');setErr('')}},reg?'I already have an account':'New drugstore? Register here'))));
+}
+function App(){
+ const[db,setDb]=useState(()=>{if(live)return{meds:[],users:[],log:[],wo:[]};const d=load();return d?{log:[],wo:[],...d}:{meds:SEED,users:USERS,log:SEED_LOG,wo:[]}}),[me,setMe]=useState(null),[v,setV]=useState('dash'),[edit,setEdit]=useState(null),[toast,setToast]=useState('');
+ useEffect(()=>{if(!live)save(db)},[db]);
+ const refresh=()=>call('GET','/state').then(x=>{setDb(x);setMe(x.me)});
+ useEffect(()=>{if(live&&TOKEN)refresh().catch(()=>{TOKEN=null})},[]);
+ const act=(local,m,path,body)=>{if(!live)return local();call(m,path,body).then(refresh).catch(e=>say(e.message))};
+ const say=t=>{setToast(t);setTimeout(()=>setToast(''),2500)},setM=f=>setDb(d=>({...d,meds:f(d.meds)})),meds=db.meds;
+ const setWo=f=>setDb(d=>({...d,wo:f(d.wo||[])}));
+ const log=(med,type,qty,reason)=>setDb(d=>({...d,log:[{id:Date.now()+Math.random(),at:new Date().toISOString(),med,type,qty,reason,by:me.name},...(d.log||[])]}));
+ const tt=toast?h('div',{className:'toast',role:'status'},toast):null;
+ if(!me&&live)return h(React.Fragment,null,h(LiveLogin,{onAuth:r=>{TOKEN=r.token;try{sessionStorage.setItem('msrx_t',TOKEN)}catch(e){}refresh().catch(e=>say(e.message))}}),tt);
+ if(!me)return h(React.Fragment,null,h(Login,{users:db.users,on:u=>{setMe(u);setV('dash')},reset:()=>{setDb({meds:SEED,users:USERS,log:SEED_LOG,wo:[]});say('Demo data reset')}}),tt);
+ const feat=k=>!live||(db.store&&db.store.features.includes(k)),can=k=>ACC[me.role].split(' ').includes(k)&&feat(k),go=k=>setV(k),p={meds,setM,log,act,refs:live?db.ref||[]:REF,nu:db.users.length,wo:db.wo||[],setWo,can,say,go,setEdit,admin:me.role==='Admin',store:live?db.store:null};
+ const view={dash:()=>h(Dash,p),inv:()=>h(Inv,p),add:()=>h(Form,{...p,edit,key:edit?edit.id:'new'}),exp:()=>h(Exp,p),gen:()=>h(Gen,p),stock:()=>h(Stock,p),rep:()=>h(Rep,{...p,hist:db.log||[],canHist:feat('hist')}),users:()=>h(Users,{db,setDb,me,say,act})}[can(v)?v:'dash'];
+ return h(React.Fragment,null,D('min-h-screen md:flex',
+  h('nav',{className:'sb flex md:flex-col gap-1 p-3 overflow-x-auto md:w-64 md:sticky md:top-0 md:h-screen md:shrink-0','aria-label':'Main'},
+   h('b',{className:'px-3 py-2 text-white whitespace-nowrap'},APP_NAME),
+   NAV.filter(x=>can(x[0])).map(x=>h('button',{key:x[0],className:v===x[0]?'on':'',onClick:()=>{setEdit(null);setV(x[0])}},x[1])),
+   h('span',{className:'px-3 py-2 text-sm whitespace-nowrap md:mt-auto',style:{color:'#EEF6EF'}},(live&&db.store?db.store.name+' · ':'')+me.name+' · '+me.role),
+   h('button',{onClick:()=>{TOKEN=null;try{sessionStorage.removeItem('msrx_t')}catch(e){}setMe(null)}},'Log out')),
+  h('main',{className:'flex-1 min-w-0 p-4 md:p-8'},view())),tt);
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+</script>
+</body>
+</html>
