@@ -64,8 +64,8 @@ const M=(id,brand,generic,strength,batch,qty,reorder,d)=>({id,brand,generic,stre
 const SEED=[M(1,'Biogesic','Paracetamol','500 mg','B-2301',12,20,120),M(2,'Paracetamol','Paracetamol','500 mg','B-2302',180,40,300),M(3,'Amoxil','Amoxicillin','500 mg','B-2214',64,25,29),M(4,'Cozaar','Losartan','50 mg','B-2190',40,15,47),M(5,'Losartan','Losartan','50 mg','B-2250',70,20,250),M(6,'Glucophage','Metformin','500 mg','B-2231',120,40,230),M(7,'Zyrtec','Cetirizine','10 mg','B-2260',8,15,300),M(8,'Ambroxol','Ambroxol','30 mg','B-1988',14,10,-12)];
 const L=(d,med,type,qty,reason,by)=>({id:'s'+d+med,at:plus(-d)+'T09:00:00',med,type,qty,reason,by});
 const SEED_LOG=[L(1,'Zyrtec 10 mg','out',4,'Stock out','Ana Reyes'),L(3,'Biogesic 500 mg','out',30,'Stock out','Juan Dela Cruz'),L(5,'Glucophage 500 mg','in',100,'Stock in','Maria Santos'),L(8,'Amoxil 500 mg','in',60,'Stock in','Juan Dela Cruz')];
-const NAV=[['dash','Dashboard'],['alerts','Alerts'],['inv','Inventory'],['add','Add Medicine'],['exp','Expiry Tracking'],['gen','Generic Substitution'],['stock','Stock Management'],['rep','Reports'],['users','User Management']];
-const ACC={'Admin':'dash alerts inv add exp gen stock rep users','Pharmacist':'dash alerts inv add exp gen stock rep','Pharmacy Assistant':'dash alerts inv gen','Inventory Staff':'dash alerts inv add exp stock'};
+const NAV=[['dash','Dashboard'],['alerts','Alerts'],['inv','Inventory'],['add','Add Medicine'],['exp','Expiry Tracking'],['book','Bookings'],['gen','Generic Substitution'],['stock','Stock Management'],['rep','Reports'],['users','User Management']];
+const ACC={'Admin':'dash alerts inv add exp book gen stock rep users','Pharmacist':'dash alerts inv add exp book gen stock rep','Pharmacy Assistant':'dash alerts inv book gen','Inventory Staff':'dash alerts inv add exp stock'};
 const load=()=>{try{const s=localStorage.getItem('msrx');return s?JSON.parse(s):null}catch(e){return null}};
 const save=d=>{try{localStorage.setItem('msrx',JSON.stringify(d))}catch(e){}};
 const st=m=>{const d=days(m.expiry);if(d<0)return['er','Expired'];if(d<=30)return['er','Expires in '+d+' days'];if(m.qty<=m.reorder)return['wn','Low stock'];if(d<=90)return['wn','Expires in '+d+' days'];return['ok','In stock']};
@@ -159,6 +159,31 @@ function Users({db,setDb,me,say,act}){
   C('',H('Add user'),D('grid sm:grid-cols-2 lg:grid-cols-4 gap-4',F('Name','name',f,s),F('Email','email',f,s),live&&F('Temporary password','password',f,s,'password'),Sel('Role',f.role,v=>s({...f,role:v}),roles.map(r=>[r,r]))),h('div',{className:'mt-3'},B('Add user',add)),Err(err)),
   C('',H('Access permissions'),T(['Screen',...roles],NAV.map(([k,l])=>[l,...roles.map(r=>ACC[r].split(' ').includes(k)?'Yes':'No')])),h('p',{className:'mut mt-3'},'Only Admins can delete medicines.')));
 }
+const PM=[['pickup','Pay at pickup'],['gcash','GCash (demo)'],['card','Credit/debit card (demo)']];
+function Book(){
+ const[stores,setStores]=useState([]),[sid,setSid]=useState(''),[meds,setMeds]=useState([]),[sel,setSel]=useState({}),[f,setF]=useState({name:'',contact:'',pickup:plus(1),note:'',method:'pickup',consent:false}),[err,setErr]=useState(''),[ref,setRef]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{call('GET','/public/stores').then(setStores).catch(e=>setErr(e.message))},[]);
+ useEffect(()=>{setSel({});setMeds([]);if(sid)call('GET','/public/stores/'+sid+'/medicines').then(setMeds).catch(e=>setErr(e.message))},[sid]);
+ const items=Object.entries(sel).filter(e=>e[1]>0).map(e=>({id:+e[0],qty:e[1]}));
+ const sub=async ev=>{ev.preventDefault();setErr('');if(!sid||!items.length){setErr('Choose a drugstore and at least one medicine.');return}setBusy(true);try{setRef((await call('POST','/public/bookings',{...f,store_id:+sid,items})).ref)}catch(x){setErr(x.message)}setBusy(false)};
+ const back=h('a',{href:'#',className:'mut underline',onClick:()=>{location.hash=''}},'Back to staff log in');
+ if(ref)return D('min-h-screen flex items-center justify-center p-6',C('max-w-md w-full space-y-3',h('h1',null,'Booking sent'),h('p',null,'Your reference number is ',h('b',null,ref),'. The drugstore will confirm your booking. Pay at pickup, or follow the drugstore\u2019s instructions.'),h('button',{className:'btn',onClick:()=>{setRef('');setSel({});setSid('')}},'Make another booking'),back));
+ return D('min-h-screen flex justify-center p-4 md:p-8',h('form',{onSubmit:sub,className:'w-full max-w-2xl space-y-4'},h('h1',null,'Book your medicines'),h('p',{className:'mut'},'Reserve medicines and pick them up at the drugstore. This is a reservation, not a prescription or a delivery.'),
+  C('space-y-3',h('label',{className:'lb'},'Drugstore',h('select',{className:'in',value:sid,onChange:e=>setSid(e.target.value)},h('option',{value:''},'Choose a drugstore'),stores.map(s=>h('option',{key:s.id,value:s.id},s.name)))),
+   sid&&(meds.length?T(['Medicine','Generic','Quantity'],meds.map(m=>[m.name+' ('+m.form+')',m.generic,h('input',{className:'in',type:'number',min:0,max:m.max,style:{width:90},value:sel[m.id]||'',onChange:e=>setSel({...sel,[m.id]:Math.min(m.max,Math.max(0,parseInt(e.target.value)||0))})})])):h('p',{className:'mut'},'No medicines are available to book at this drugstore right now.'))),
+  C('space-y-3',h('label',{className:'lb'},'Your name',h('input',{className:'in',value:f.name,onChange:e=>setF({...f,name:e.target.value})})),h('label',{className:'lb'},'Contact number',h('input',{className:'in',type:'tel',value:f.contact,onChange:e=>setF({...f,contact:e.target.value})})),h('label',{className:'lb'},'Pickup date',h('input',{className:'in',type:'date',min:plus(1),value:f.pickup,onChange:e=>setF({...f,pickup:e.target.value})})),h('label',{className:'lb'},'Note (optional)',h('input',{className:'in',maxLength:200,value:f.note,onChange:e=>setF({...f,note:e.target.value})}))),
+  C('space-y-3',H('Payment method'),PM.map(m=>h('label',{key:m[0],className:'flex gap-2 items-center text-sm'},h('input',{type:'radio',name:'pm',checked:f.method===m[0],onChange:()=>setF({...f,method:m[0]}),style:{width:20,height:20}}),m[1])),
+   f.method!=='pickup'&&D('al space-y-2',h('b',null,'Payment gateway mockup'),h('p',null,'This screen only shows how online payment could look. No real payment is made and no payment details are collected.'),h('input',{className:'in',disabled:true,placeholder:f.method==='gcash'?'GCash number (not used in this demo)':'Card number (not used in this demo)'}))),
+  h('label',{className:'flex gap-2 text-sm items-start'},h('input',{type:'checkbox',checked:f.consent,onChange:e=>setF({...f,consent:e.target.checked}),style:{width:20,height:20,marginTop:2}}),'I agree that my name and contact number may be used to process this booking under the Data Privacy Act of 2012 (RA 10173). They are not shared with third parties.'),
+  Err(err),h('button',{className:'btn w-full',type:'submit',disabled:busy},busy?'Please wait\u2026':'Submit booking'),back))}
+function Bookings({say}){
+ const[list,setList]=useState(null),load=()=>call('GET','/bookings').then(setList).catch(e=>say(e.message));
+ useEffect(()=>{load();const t=setInterval(load,30000);return()=>clearInterval(t)},[]);
+ const go=(id,st)=>call('PUT','/bookings/'+id,{status:st}).then(()=>{say('Booking updated');load()}).catch(e=>say(e.message));
+ const NX={Pending:[['Approved','Approve']],Approved:[['Ready','Mark ready']],Ready:[['Completed','Complete']]},cl={Pending:'wn',Approved:'ok',Ready:'ok',Completed:'ok',Cancelled:'er'};
+ return D('space-y-5',D('flex flex-wrap gap-3 items-center justify-between',h('h1',null,'Bookings'),B('Refresh',load,'g')),
+  C('',!list?h('p',{className:'mut'},'Loading\u2026'):list.length?T(['Ref','Customer','Medicines','Pickup','Payment','Status','Action'],list.map(b=>[b.ref,h('span',null,b.name,h('br'),h('span',{className:'mut'},b.contact)),b.items.map((i,k)=>h('div',{key:k},i.qty+' \u00d7 '+i.name)),b.pickup,b.payStatus,Bd([cl[b.status],b.status]),(NX[b.status]||[]).length||b.status==='Ready'?D('flex flex-wrap gap-2',(NX[b.status]||[]).map(a=>B(a[1],()=>go(b.id,a[0]))),B('Cancel',()=>go(b.id,'Cancelled'),'g dl')):''])):h('p',{className:'mut'},'No bookings yet. Customers book from the link on the log in page (the address ending in #book).')),
+  h('p',{className:'mut'},'Completing a booking removes the booked quantities from stock. Payment is a mockup: no money is processed.'))}
 function Login({users,on,reset}){
  const[e,setE]=useState(users[0]?users[0].email:''),[err,setErr]=useState('');
  const sub=ev=>{ev.preventDefault();const p=ev.target.elements.p.value,u=users.find(x=>x.email===e);u&&p===DEMO_PASSWORD?on(u):setErr('Wrong email or password. The demo password is '+DEMO_PASSWORD+'.')};
@@ -178,10 +203,12 @@ function LiveLogin({onAuth}){
   D('md:flex-1 flex items-center justify-center p-6',h('form',{onSubmit:sub,className:'card w-full max-w-sm space-y-4'},h('h1',null,reg?'Register your drugstore':'Log in'),
    reg&&F('Drugstore name','store',f,s),reg&&F('Your name','name',f,s),F('Email (your username)','email',f,s,'email'),F('Password'+(reg?' (min. 8 characters)':''),'password',f,s,'password'),reg&&h('label',{className:'flex gap-2 text-sm items-start'},h('input',{type:'checkbox',checked:f.consent,onChange:e=>s({...f,consent:e.target.checked}),style:{width:20,height:20,marginTop:2}}),'I agree that MediStock Rx may process my personal data under the Data Privacy Act of 2012 (RA 10173). It is used only to run the system and is not shared with third parties.'),Err(err),
    h('button',{className:'btn w-full',type:'submit',disabled:busy},busy?'Please wait…':reg?'Create drugstore account':'Log in'),
-   h('button',{type:'button',className:'mut underline',onClick:()=>{setMode(reg?'login':'register');setErr('')}},reg?'I already have an account':'New drugstore? Register here'))));
+   h('button',{type:'button',className:'mut underline',onClick:()=>{setMode(reg?'login':'register');setErr('')}},reg?'I already have an account':'New drugstore? Register here'),h('a',{href:'#book',className:'mut underline block'},'Customer? Book medicines here'))));
 }
 function App(){
  const[db,setDb]=useState(()=>{if(live)return{meds:[],users:[],log:[],wo:[]};const d=load();return d?{log:[],wo:[],...d}:{meds:SEED,users:USERS,log:SEED_LOG,wo:[]}}),[me,setMe]=useState(null),[v,setV]=useState('dash'),[edit,setEdit]=useState(null),[toast,setToast]=useState('');
+ const[pub,setPub]=useState(()=>location.hash.startsWith('#book'));
+ useEffect(()=>{const f=()=>setPub(location.hash.startsWith('#book'));addEventListener('hashchange',f);return()=>removeEventListener('hashchange',f)},[]);
  useEffect(()=>{if(!live)save(db)},[db]);
  const refresh=()=>call('GET','/state').then(x=>{setDb(x);setMe(x.me)});
  useEffect(()=>{if(live&&TOKEN)refresh().catch(()=>{TOKEN=null})},[]);
@@ -193,10 +220,11 @@ function App(){
  useEffect(()=>{if(!sig||!canNotify||Notification.permission!=='granted')return;try{new Notification(APP_NAME,{body:al.length+' inventory alert(s). Open Alerts to review them.',tag:'msrx'})}catch(e){}},[sig]);
  useEffect(()=>{if(!live||!me)return;const t=setInterval(()=>refresh().catch(()=>{}),60000);return()=>clearInterval(t)},[!!me]);
  const tt=toast?h('div',{className:'toast',role:'status'},toast):null;
+ if(pub&&live)return h(React.Fragment,null,h(Book),tt);
  if(!me&&live)return h(React.Fragment,null,h(LiveLogin,{onAuth:r=>{TOKEN=r.token;try{sessionStorage.setItem('msrx_t',TOKEN)}catch(e){}refresh().catch(e=>say(e.message))}}),tt);
  if(!me)return h(React.Fragment,null,h(Login,{users:db.users,on:u=>{setMe(u);setV('dash')},reset:()=>{setDb({meds:SEED,users:USERS,log:SEED_LOG,wo:[]});say('Demo data reset')}}),tt);
- const can=k=>ACC[me.role].split(' ').includes(k),go=k=>setV(k),p={meds,setM,log,act,refs:live?db.ref||[]:REF,wo:db.wo||[],setWo,can,say,go,setEdit,admin:me.role==='Admin'};
- const view={dash:()=>h(Dash,p),alerts:()=>h(Alerts,p),inv:()=>h(Inv,p),add:()=>h(Form,{...p,edit,key:edit?edit.id:'new'}),exp:()=>h(Exp,p),gen:()=>h(Gen,p),stock:()=>h(Stock,p),rep:()=>h(Rep,{...p,hist:db.log||[],canHist:['Admin','Pharmacist'].includes(me.role)}),users:()=>h(Users,{db,setDb,me,say,act})}[can(v)?v:'dash'];
+ const can=k=>ACC[me.role].split(' ').includes(k)&&(k!=='book'||live),go=k=>setV(k),p={meds,setM,log,act,refs:live?db.ref||[]:REF,wo:db.wo||[],setWo,can,say,go,setEdit,admin:me.role==='Admin'};
+ const view={dash:()=>h(Dash,p),alerts:()=>h(Alerts,p),book:()=>h(Bookings,{say}),inv:()=>h(Inv,p),add:()=>h(Form,{...p,edit,key:edit?edit.id:'new'}),exp:()=>h(Exp,p),gen:()=>h(Gen,p),stock:()=>h(Stock,p),rep:()=>h(Rep,{...p,hist:db.log||[],canHist:['Admin','Pharmacist'].includes(me.role)}),users:()=>h(Users,{db,setDb,me,say,act})}[can(v)?v:'dash'];
  return h(React.Fragment,null,D('min-h-screen md:flex',
   h('nav',{className:'sb flex md:flex-col gap-1 p-3 overflow-x-auto md:w-64 md:sticky md:top-0 md:h-screen md:shrink-0','aria-label':'Main'},
    h('b',{className:'px-3 py-2 text-white whitespace-nowrap'},APP_NAME),

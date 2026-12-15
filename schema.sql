@@ -85,3 +85,29 @@ INSERT INTO generic_reference (brand_name, generic_name) VALUES
 ('Cozaar','Losartan'),('Glucophage','Metformin'),('Zyrtec','Cetirizine'),('Amoxil','Amoxicillin'),
 ('Losec','Omeprazole'),('Norvasc','Amlodipine'),('Lipitor','Atorvastatin'),('Ventolin','Salbutamol'),
 ('Mucosolvan','Ambroxol'),('Diatabs','Loperamide'),('Claritin','Loratadine');
+
+-- Customer bookings (reservations for pickup). Payment is a mockup only: no real payment is processed.
+CREATE TABLE IF NOT EXISTS bookings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  drugstore_id INT NOT NULL,
+  customer_name VARCHAR(100) NOT NULL,
+  contact VARCHAR(40) NOT NULL,
+  pickup_date DATE NOT NULL,
+  note VARCHAR(200) NOT NULL DEFAULT '',
+  payment_method ENUM('pickup','gcash','card') NOT NULL DEFAULT 'pickup',
+  payment_status VARCHAR(40) NOT NULL,
+  status ENUM('Pending','Approved','Ready','Completed','Cancelled') NOT NULL DEFAULT 'Pending',
+  consent_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (drugstore_id, id),
+  FOREIGN KEY (drugstore_id) REFERENCES drugstores(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS booking_items (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  booking_id INT NOT NULL,
+  medicine_id INT NULL,
+  medicine_name VARCHAR(160) NOT NULL,
+  quantity INT NOT NULL,
+  INDEX (booking_id),
+  FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+);
