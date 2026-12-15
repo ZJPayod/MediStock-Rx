@@ -34,6 +34,8 @@ CREATE TABLE medicines (
   quantity INT NOT NULL CHECK (quantity >= 0),
   reorder_level INT NOT NULL CHECK (reorder_level >= 0),
   expiry_date DATE NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0, -- selling price (SRP) in pesos, set by the Admin
+  rx TINYINT(1) NOT NULL DEFAULT 0, -- 1 = a prescription is required
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (drugstore_id, expiry_date),
   INDEX (drugstore_id, generic_name),
@@ -66,6 +68,8 @@ CREATE TABLE write_offs (
   quantity INT NOT NULL,
   reorder_level INT NOT NULL,
   expiry_date DATE NOT NULL,
+  price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  rx TINYINT(1) NOT NULL DEFAULT 0,
   written_off_by VARCHAR(100) NOT NULL,
   written_off_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (drugstore_id),
@@ -108,6 +112,8 @@ CREATE TABLE IF NOT EXISTS booking_items (
   medicine_id INT NULL,
   medicine_name VARCHAR(160) NOT NULL,
   quantity INT NOT NULL,
+  unit_price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  rx TINYINT(1) NOT NULL DEFAULT 0,
   INDEX (booking_id),
   FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
 );
