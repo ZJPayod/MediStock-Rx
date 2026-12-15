@@ -163,7 +163,7 @@ function Login({users,on,reset}){
  const sub=ev=>{ev.preventDefault();const p=ev.target.elements.p.value,u=users.find(x=>x.email===e);u&&p===DEMO_PASSWORD?on(u):setErr('Wrong email or password. The demo password is '+DEMO_PASSWORD+'.')};
  return D('min-h-screen md:flex',D('md:flex-1 p-8 md:p-20 flex flex-col justify-center gap-3 sb text-white',h('h1',{className:'text-4xl'},APP_NAME),h('p',{className:'max-w-sm',style:{color:'#EEF6EF'}},'Inventory, expiry tracking and generic substitution for independent drugstores.')),
   D('md:flex-1 flex items-center justify-center p-6',h('form',{onSubmit:sub,className:'card w-full max-w-sm space-y-4'},h('h1',null,'Log in'),
-   h('label',{className:'lb'},'Email (your username)',h('input',{className:'in',type:'email',value:e,onChange:x=>setE(x.target.value)})),
+   h('label',{className:'lb'},'Email',h('input',{className:'in',type:'email',value:e,onChange:x=>setE(x.target.value)})),
    h('label',{className:'lb'},'Password',h('input',{className:'in',type:'password',name:'p',defaultValue:DEMO_PASSWORD})),Err(err),
    h('button',{className:'btn w-full',type:'submit'},'Log in'),
    h('p',{className:'mut'},'Demo accounts:'),D('flex flex-wrap gap-2',users.map(u=>h('button',{key:u.id,type:'button',className:'btn g',onClick:()=>setE(u.email)},u.role))),
@@ -175,7 +175,7 @@ function LiveLogin({onAuth}){
  const sub=async ev=>{ev.preventDefault();setBusy(true);setErr('');try{onAuth(await call('POST',reg?'/auth/register':'/auth/login',f))}catch(x){setErr(x.message)}setBusy(false)};
  return D('min-h-screen md:flex',D('md:flex-1 p-8 md:p-20 flex flex-col justify-center gap-3 sb text-white',h('h1',{className:'text-4xl'},APP_NAME),h('p',{className:'max-w-sm',style:{color:'#EEF6EF'}},'Inventory, expiry tracking and generic substitution for independent drugstores.')),
   D('md:flex-1 flex items-center justify-center p-6',h('form',{onSubmit:sub,className:'card w-full max-w-sm space-y-4'},h('h1',null,reg?'Register your drugstore':'Log in'),
-   reg&&F('Drugstore name','store',f,s),reg&&F('Your name','name',f,s),F('Email (your username)','email',f,s,'email'),F('Password'+(reg?' (min. 8 characters)':''),'password',f,s,'password'),reg&&h('label',{className:'flex gap-2 text-sm items-start'},h('input',{type:'checkbox',checked:f.consent,onChange:e=>s({...f,consent:e.target.checked}),style:{width:20,height:20,marginTop:2}}),'I agree that MediStock Rx may process my personal data under the Data Privacy Act of 2012 (RA 10173). It is used only to run the system and is not shared with third parties.'),Err(err),
+   reg&&F('Drugstore name','store',f,s),reg&&F('Your name','name',f,s),F('Email','email',f,s,'email'),F('Password'+(reg?' (min. 8 characters)':''),'password',f,s,'password'),reg&&h('label',{className:'flex gap-2 text-sm items-start'},h('input',{type:'checkbox',checked:f.consent,onChange:e=>s({...f,consent:e.target.checked}),style:{width:20,height:20,marginTop:2}}),'I agree that MediStock Rx may process my personal data under the Data Privacy Act of 2012 (RA 10173). It is used only to run the system and is not shared with third parties.'),Err(err),
    h('button',{className:'btn w-full',type:'submit',disabled:busy},busy?'Please wait…':reg?'Create drugstore account':'Log in'),
    h('button',{type:'button',className:'mut underline',onClick:()=>{setMode(reg?'login':'register');setErr('')}},reg?'I already have an account':'New drugstore? Register here'))));
 }
