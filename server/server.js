@@ -24,10 +24,10 @@ const tx=async f=>{const c=await pool.getConnection();try{await c.beginTransacti
 const move=(u,name,type,qty,reason,c=pool)=>c.query('INSERT INTO stock_logs(drugstore_id,medicine_name,type,quantity,reason,user_id,user_name) VALUES(?,?,?,?,?,?,?)',[u.drugstore_id,name,type,qty,reason,u.id,u.name]);
 const nm=m=>m.brand_name+' '+m.strength;
 const find=async(q,id,table='medicines')=>{const[[m]]=await pool.query('SELECT * FROM '+table+' WHERE id=? AND drugstore_id=?',[id,q.u.drugstore_id]);if(!m)throw bad('Not found.',404);return m};
-const ins=(c,m)=>c.query('INSERT INTO medicines(drugstore_id,brand_name,generic_name,strength,dosage_form,batch_no,quantity,reorder_level,expiry_date) VALUES(?,?,?,?,?,?,?,?,?)',[m.drugstore_id,m.brand_name,m.generic_name,m.strength,m.dosage_form,m.batch_no,m.quantity,m.reorder_level,m.expiry_date]);
-const clean=b=>{const m={brand:String(b.brand||'').trim(),generic:String(b.generic||'').trim(),strength:String(b.strength||'').trim(),form:String(b.form||'Tablet').trim(),batch:String(b.batch||'').trim(),qty:Number(b.qty),reorder:Number(b.reorder),expiry:String(b.expiry||'')};
- if(!m.brand||!m.generic||!m.strength||!m.batch||!/^\d{4}-\d{2}-\d{2}$/.test(m.expiry)||!Number.isInteger(m.qty)||!Number.isInteger(m.reorder)||m.qty<0||m.reorder<0)throw bad('Check the medicine details.');return m};
-const toMed=r=>({id:r.id,brand:r.brand_name,generic:r.generic_name,strength:r.strength,form:r.dosage_form,batch:r.batch_no,qty:r.quantity,reorder:r.reorder_level,expiry:r.expiry_date});
+const ins=(c,m)=>c.query('INSERT INTO medicines(drugstore_id,brand_name,generic_name,strength,dosage_form,batch_no,quantity,reorder_level,expiry_date,price,rx) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[m.drugstore_id,m.brand_name,m.generic_name,m.strength,m.dosage_form,m.batch_no,m.quantity,m.reorder_level,m.expiry_date,m.price||0,m.rx?1:0]);
+const clean=b=>{const m={brand:String(b.brand||'').trim(),generic:String(b.generic||'').trim(),strength:String(b.strength||'').trim(),form:String(b.form||'Tablet').trim(),batch:String(b.batch||'').trim(),qty:Number(b.qty),reorder:Number(b.reorder),expiry:String(b.expiry||''),price:Math.round(Number(b.price||0)*100)/100,rx:b.rx===true||b.rx===1};
+ if(!m.brand||!m.generic||!m.strength||!m.batch||!/^\d{4}-\d{2}-\d{2}$/.test(m.expiry)||!Number.isInteger(m.qty)||!Number.isInteger(m.reorder)||m.qty<0||m.reorder<0||!(m.price>=0&&m.price<=1e6))throw bad('Check the medicine details and price.');return m};
+const toMed=r=>({id:r.id,brand:r.brand_name,generic:r.generic_name,strength:r.strength,form:r.dosage_form,batch:r.batch_no,qty:r.quantity,reorder:r.reorder_level,expiry:r.expiry_date,price:Number(r.price||0),rx:!!r.rx});
 const utc=t=>new Date(String(t).replace(' ','T')+'Z').toISOString();
 
 // ---- auth
@@ -54,10 +54,10 @@ app.get('/api/state',ANY,w(async(q,r)=>{const d=q.u.drugstore_id,role=q.u.role,p
 
 // ---- medicines
 app.post('/api/medicines',E,w(async(q,r)=>{const d=q.u.drugstore_id,m=clean(q.body);
- const row={drugstore_id:d,brand_name:m.brand,generic_name:m.generic,strength:m.strength,dosage_form:m.form,batch_no:m.batch,quantity:m.qty,reorder_level:m.reorder,expiry_date:m.expiry};
+ const row={drugstore_id:d,brand_name:m.brand,generic_name:m.generic,strength:m.strength,dosage_form:m.form,batch_no:m.batch,quantity:m.qty,reorder_level:m.reorder,expiry_date:m.expiry,price:q.u.role==='Admin'?m.price:0,rx:m.rx?1:0};
  await tx(async c=>{await ins(c,row);if(m.qty>0)await move(q.u,nm(row),'in',m.qty,'New medicine added',c)});r.json({ok:1})}));
 app.put('/api/medicines/:id',E,w(async(q,r)=>{const o=await find(q,q.params.id),m=clean(q.body);
- await tx(async c=>{await c.query('UPDATE medicines SET brand_name=?,generic_name=?,strength=?,dosage_form=?,batch_no=?,quantity=?,reorder_level=?,expiry_date=? WHERE id=? AND drugstore_id=?',[m.brand,m.generic,m.strength,m.form,m.batch,m.qty,m.reorder,m.expiry,o.id,o.drugstore_id]);
+ await tx(async c=>{await c.query('UPDATE medicines SET brand_name=?,generic_name=?,strength=?,dosage_form=?,batch_no=?,quantity=?,reorder_level=?,expiry_date=?,price=?,rx=? WHERE id=? AND drugstore_id=?',[m.brand,m.generic,m.strength,m.form,m.batch,m.qty,m.reorder,m.expiry,q.u.role==='Admin'?m.price:o.price,m.rx?1:0,o.id,o.drugstore_id]);
   const d=m.qty-o.quantity;if(d)await move(q.u,m.brand+' '+m.strength,d>0?'in':'out',Math.abs(d),'Quantity edited',c)});r.json({ok:1})}));
 app.delete('/api/medicines/:id',A,w(async(q,r)=>{const m=await find(q,q.params.id);
  await tx(async c=>{await c.query('DELETE FROM medicines WHERE id=? AND drugstore_id=?',[m.id,m.drugstore_id]);if(m.quantity>0)await move(q.u,nm(m),'out',m.quantity,'Deleted from inventory',c)});r.json({ok:1})}));
@@ -66,7 +66,7 @@ app.post('/api/medicines/:id/stock',E,w(async(q,r)=>{const m=await find(q,q.para
  await tx(async c=>{const[x]=await c.query('UPDATE medicines SET quantity=quantity'+(t==='in'?'+':'-')+'? WHERE id=? AND drugstore_id=?'+(t==='out'?' AND quantity>=?':''),t==='out'?[n,m.id,m.drugstore_id,n]:[n,m.id,m.drugstore_id]);
   if(!x.affectedRows)throw bad('Only '+m.quantity+' in stock.');await move(q.u,nm(m),t,n,t==='in'?'Stock in':'Stock out',c)});r.json({ok:1})}));
 app.post('/api/medicines/:id/write-off',E,w(async(q,r)=>{const m=await find(q,q.params.id);
- await tx(async c=>{await c.query('INSERT INTO write_offs(drugstore_id,brand_name,generic_name,strength,dosage_form,batch_no,quantity,reorder_level,expiry_date,written_off_by) VALUES(?,?,?,?,?,?,?,?,?,?)',[m.drugstore_id,m.brand_name,m.generic_name,m.strength,m.dosage_form,m.batch_no,m.quantity,m.reorder_level,m.expiry_date,q.u.name]);
+ await tx(async c=>{await c.query('INSERT INTO write_offs(drugstore_id,brand_name,generic_name,strength,dosage_form,batch_no,quantity,reorder_level,expiry_date,price,rx,written_off_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[m.drugstore_id,m.brand_name,m.generic_name,m.strength,m.dosage_form,m.batch_no,m.quantity,m.reorder_level,m.expiry_date,m.price,m.rx?1:0,q.u.name]);
   await c.query('DELETE FROM medicines WHERE id=? AND drugstore_id=?',[m.id,m.drugstore_id]);if(m.quantity>0)await move(q.u,nm(m),'out',m.quantity,'Written off (expired or expiring)',c)});r.json({ok:1})}));
 app.post('/api/write-offs/:id/undo',E,w(async(q,r)=>{const m=await find(q,q.params.id,'write_offs');
  await tx(async c=>{await ins(c,m);await c.query('DELETE FROM write_offs WHERE id=? AND drugstore_id=?',[m.id,m.drugstore_id]);if(m.quantity>0)await move(q.u,nm(m),'in',m.quantity,'Write-off undone',c)});r.json({ok:1})}));
@@ -84,18 +84,21 @@ app.delete('/api/users/:id',A,w(async(q,r)=>{if(+q.params.id===q.u.id)throw bad(
 // ---- customer bookings (public) and booking management (staff). Payment is a mockup: nothing is charged or stored.
 const pubLimit=rateLimit({windowMs:15*60*1000,max:40,message:{error:'Too many requests. Try again later.'}}),BK=auth(['Admin','Pharmacist','Pharmacy Assistant']),METHODS=['pickup','gcash','card'],ref=id=>'B'+String(id).padStart(5,'0');
 app.get('/api/public/stores',pubLimit,w(async(q,r)=>r.json((await pool.query('SELECT id,name FROM drugstores ORDER BY name'))[0])));
-app.get('/api/public/stores/:id/medicines',pubLimit,w(async(q,r)=>r.json((await pool.query('SELECT id,brand_name,generic_name,strength,dosage_form,LEAST(quantity,20) mx FROM medicines WHERE drugstore_id=? AND quantity>0 AND expiry_date>=CURDATE() ORDER BY brand_name',[+q.params.id]))[0].map(x=>({id:x.id,name:x.brand_name+' '+x.strength,generic:x.generic_name,form:x.dosage_form,max:x.mx})))));
-app.post('/api/public/bookings',pubLimit,w(async(q,r)=>{const b=q.body,d=+b.store_id,name=String(b.name||'').trim().slice(0,100),contact=String(b.contact||'').trim().slice(0,40),note=String(b.note||'').trim().slice(0,200),pm=b.method,pd=String(b.pickup||''),items=Array.isArray(b.items)?b.items:[];
+const schLimit=rateLimit({windowMs:15*60*1000,max:300,message:{error:'Too many searches. Try again later.'}});
+app.get('/api/public/stores/:id/medicines',schLimit,w(async(q,r)=>{const t=String(q.query.search||'').trim().slice(0,50);if(t.length<2)return r.json([]);const like='%'+t.replace(/[\\%_]/g,'\\$&')+'%';
+ r.json((await pool.query('SELECT id,brand_name,generic_name,strength,dosage_form,price,rx,LEAST(quantity,20) mx FROM medicines WHERE drugstore_id=? AND quantity>0 AND expiry_date>=CURDATE() AND (brand_name LIKE ? OR generic_name LIKE ?) ORDER BY brand_name LIMIT 10',[+q.params.id,like,like]))[0].map(x=>({id:x.id,name:x.brand_name+' '+x.strength,generic:x.generic_name,form:x.dosage_form,price:Number(x.price),rx:!!x.rx,max:x.mx})))}));
+app.post('/api/public/bookings',pubLimit,w(async(q,r)=>{const b=q.body,d=+b.store_id,name=String(b.name||'').trim().slice(0,100),contact=String(b.contact||'').replace(/\D/g,''),note=String(b.note||'').trim().slice(0,200),pm=b.method,pd=String(b.pickup||''),items=Array.isArray(b.items)?b.items:[];
  if(b.consent!==true)throw bad('Please agree to the data privacy notice.');
- if(!d||!name||contact.length<7||!METHODS.includes(pm)||!/^\d{4}-\d{2}-\d{2}$/.test(pd)||pd<new Date(Date.now()+288e5).toISOString().slice(0,10)||!items.length||items.length>10)throw bad('Check your name, contact number, pickup date and medicines.');
+ if(!d||!name||!/^(09\d{9}|639\d{9})$/.test(contact)||!METHODS.includes(pm)||!/^\d{4}-\d{2}-\d{2}$/.test(pd)||pd<new Date(Date.now()+288e5).toISOString().slice(0,10)||!items.length||items.length>10)throw bad('Check your name, pickup date and medicines. The contact number must be a Philippine mobile number: 11 digits starting with 09, or 12 digits starting with 639.');
  const id=await tx(async c=>{const[[s]]=await c.query('SELECT id FROM drugstores WHERE id=?',[d]);if(!s)throw bad('Drugstore not found.',404);const rows=[];
-  for(const it of items){const n=Number(it.qty),[[m]]=await c.query('SELECT id,brand_name,strength,quantity FROM medicines WHERE id=? AND drugstore_id=? AND expiry_date>=CURDATE()',[+it.id,d]);
-   if(!m||!Number.isInteger(n)||n<1||n>20||n>m.quantity)throw bad('A medicine you chose is not available in that quantity.');rows.push([m.id,m.brand_name+' '+m.strength,n])}
+  for(const it of items){const n=Number(it.qty),[[m]]=await c.query('SELECT id,brand_name,strength,quantity,price,rx FROM medicines WHERE id=? AND drugstore_id=? AND expiry_date>=CURDATE()',[+it.id,d]);
+   if(!m||!Number.isInteger(n)||n<1||n>20||n>m.quantity)throw bad('A medicine you chose is not available in that quantity.');rows.push([m.id,m.brand_name+' '+m.strength,n,Number(m.price),m.rx?1:0])}
+  if(rows.some(x=>x[4])&&b.rx_ack!==true)throw bad('Please confirm that you will bring a valid prescription.');
   const[x]=await c.query('INSERT INTO bookings(drugstore_id,customer_name,contact,pickup_date,note,payment_method,payment_status,consent_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP())',[d,name,contact,pd,note,pm,pm==='pickup'?'Pay at pickup':'Demo only (no real payment)']);
-  for(const[mid,nm2,n]of rows)await c.query('INSERT INTO booking_items(booking_id,medicine_id,medicine_name,quantity) VALUES(?,?,?,?)',[x.insertId,mid,nm2,n]);return x.insertId});
+  for(const[mid,nm2,n,pr,rx]of rows)await c.query('INSERT INTO booking_items(booking_id,medicine_id,medicine_name,quantity,unit_price,rx) VALUES(?,?,?,?,?,?)',[x.insertId,mid,nm2,n,pr,rx]);return x.insertId});
  r.json({ref:ref(id)})}));
-app.get('/api/bookings',BK,w(async(q,r)=>{const bs=(await pool.query('SELECT * FROM bookings WHERE drugstore_id=? ORDER BY id DESC LIMIT 200',[q.u.drugstore_id]))[0],it=bs.length?(await pool.query('SELECT booking_id,medicine_name,quantity FROM booking_items WHERE booking_id IN (?)',[bs.map(x=>x.id)]))[0]:[];
- r.json(bs.map(x=>({id:x.id,ref:ref(x.id),name:x.customer_name,contact:x.contact,pickup:x.pickup_date,note:x.note,pay:x.payment_method,payStatus:x.payment_status,status:x.status,at:utc(x.created_at),items:it.filter(i=>i.booking_id===x.id).map(i=>({name:i.medicine_name,qty:i.quantity}))})))}));
+app.get('/api/bookings',BK,w(async(q,r)=>{const bs=(await pool.query('SELECT * FROM bookings WHERE drugstore_id=? ORDER BY id DESC LIMIT 200',[q.u.drugstore_id]))[0],it=bs.length?(await pool.query('SELECT booking_id,medicine_name,quantity,unit_price,rx FROM booking_items WHERE booking_id IN (?)',[bs.map(x=>x.id)]))[0]:[];
+ r.json(bs.map(x=>({id:x.id,ref:ref(x.id),name:x.customer_name,contact:x.contact,pickup:x.pickup_date,note:x.note,pay:x.payment_method,payStatus:x.payment_status,status:x.status,at:utc(x.created_at),items:it.filter(i=>i.booking_id===x.id).map(i=>({name:i.medicine_name,qty:i.quantity,price:Number(i.unit_price),rx:!!i.rx}))})))}));
 const NEXT={Pending:['Approved','Cancelled'],Approved:['Ready','Cancelled'],Ready:['Completed','Cancelled']};
 app.put('/api/bookings/:id',BK,w(async(q,r)=>{const st=q.body.status,d=q.u.drugstore_id;
  await tx(async c=>{const[[b]]=await c.query('SELECT * FROM bookings WHERE id=? AND drugstore_id=? FOR UPDATE',[+q.params.id,d]);if(!b)throw bad('Not found.',404);
