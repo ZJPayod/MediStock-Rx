@@ -7,6 +7,14 @@ USE medistock_rx;
 CREATE TABLE drugstores (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
+  status ENUM('pending','verified','rejected') NOT NULL DEFAULT 'pending', -- set by the system owner after checking the FDA LTO and PRC license
+  address VARCHAR(200) NOT NULL DEFAULT '',
+  phone VARCHAR(20) NOT NULL DEFAULT '',
+  lto_number VARCHAR(60) NOT NULL DEFAULT '',
+  lto_expiry DATE NULL,
+  pharmacist_name VARCHAR(100) NOT NULL DEFAULT '',
+  prc_number VARCHAR(40) NOT NULL DEFAULT '',
+  verified_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -116,4 +124,13 @@ CREATE TABLE IF NOT EXISTS booking_items (
   rx TINYINT(1) NOT NULL DEFAULT 0,
   INDEX (booking_id),
   FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS store_reports (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  drugstore_id INT NOT NULL,
+  message VARCHAR(300) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (drugstore_id),
+  FOREIGN KEY (drugstore_id) REFERENCES drugstores(id) ON DELETE CASCADE
 );
