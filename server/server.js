@@ -81,6 +81,28 @@ app.put('/api/users/:id',A,w(async(q,r)=>{if(!ROLES.includes(q.body.role))throw 
 app.delete('/api/users/:id',A,w(async(q,r)=>{if(+q.params.id===q.u.id)throw bad('You cannot remove yourself.');
  const[x]=await pool.query('DELETE FROM profiles WHERE id=? AND drugstore_id=?',[q.params.id,q.u.drugstore_id]);if(!x.affectedRows)throw bad('Not found.',404);r.json({ok:1})}));
 
+// ---- customer bookings (public) and booking management (staff). Payment is a mockup: nothing is charged or stored.
+const pubLimit=rateLimit({windowMs:15*60*1000,max:40,message:{error:'Too many requests. Try again later.'}}),BK=auth(['Admin','Pharmacist','Pharmacy Assistant']),METHODS=['pickup','gcash','card'],ref=id=>'B'+String(id).padStart(5,'0');
+app.get('/api/public/stores',pubLimit,w(async(q,r)=>r.json((await pool.query('SELECT id,name FROM drugstores ORDER BY name'))[0])));
+app.get('/api/public/stores/:id/medicines',pubLimit,w(async(q,r)=>r.json((await pool.query('SELECT id,brand_name,generic_name,strength,dosage_form,LEAST(quantity,20) mx FROM medicines WHERE drugstore_id=? AND quantity>0 AND expiry_date>=CURDATE() ORDER BY brand_name',[+q.params.id]))[0].map(x=>({id:x.id,name:x.brand_name+' '+x.strength,generic:x.generic_name,form:x.dosage_form,max:x.mx})))));
+app.post('/api/public/bookings',pubLimit,w(async(q,r)=>{const b=q.body,d=+b.store_id,name=String(b.name||'').trim().slice(0,100),contact=String(b.contact||'').trim().slice(0,40),note=String(b.note||'').trim().slice(0,200),pm=b.method,pd=String(b.pickup||''),items=Array.isArray(b.items)?b.items:[];
+ if(b.consent!==true)throw bad('Please agree to the data privacy notice.');
+ if(!d||!name||contact.length<7||!METHODS.includes(pm)||!/^\d{4}-\d{2}-\d{2}$/.test(pd)||pd<new Date(Date.now()+288e5).toISOString().slice(0,10)||!items.length||items.length>10)throw bad('Check your name, contact number, pickup date and medicines.');
+ const id=await tx(async c=>{const[[s]]=await c.query('SELECT id FROM drugstores WHERE id=?',[d]);if(!s)throw bad('Drugstore not found.',404);const rows=[];
+  for(const it of items){const n=Number(it.qty),[[m]]=await c.query('SELECT id,brand_name,strength,quantity FROM medicines WHERE id=? AND drugstore_id=? AND expiry_date>=CURDATE()',[+it.id,d]);
+   if(!m||!Number.isInteger(n)||n<1||n>20||n>m.quantity)throw bad('A medicine you chose is not available in that quantity.');rows.push([m.id,m.brand_name+' '+m.strength,n])}
+  const[x]=await c.query('INSERT INTO bookings(drugstore_id,customer_name,contact,pickup_date,note,payment_method,payment_status,consent_at) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP())',[d,name,contact,pd,note,pm,pm==='pickup'?'Pay at pickup':'Demo only (no real payment)']);
+  for(const[mid,nm2,n]of rows)await c.query('INSERT INTO booking_items(booking_id,medicine_id,medicine_name,quantity) VALUES(?,?,?,?)',[x.insertId,mid,nm2,n]);return x.insertId});
+ r.json({ref:ref(id)})}));
+app.get('/api/bookings',BK,w(async(q,r)=>{const bs=(await pool.query('SELECT * FROM bookings WHERE drugstore_id=? ORDER BY id DESC LIMIT 200',[q.u.drugstore_id]))[0],it=bs.length?(await pool.query('SELECT booking_id,medicine_name,quantity FROM booking_items WHERE booking_id IN (?)',[bs.map(x=>x.id)]))[0]:[];
+ r.json(bs.map(x=>({id:x.id,ref:ref(x.id),name:x.customer_name,contact:x.contact,pickup:x.pickup_date,note:x.note,pay:x.payment_method,payStatus:x.payment_status,status:x.status,at:utc(x.created_at),items:it.filter(i=>i.booking_id===x.id).map(i=>({name:i.medicine_name,qty:i.quantity}))})))}));
+const NEXT={Pending:['Approved','Cancelled'],Approved:['Ready','Cancelled'],Ready:['Completed','Cancelled']};
+app.put('/api/bookings/:id',BK,w(async(q,r)=>{const st=q.body.status,d=q.u.drugstore_id;
+ await tx(async c=>{const[[b]]=await c.query('SELECT * FROM bookings WHERE id=? AND drugstore_id=? FOR UPDATE',[+q.params.id,d]);if(!b)throw bad('Not found.',404);
+  if(!(NEXT[b.status]||[]).includes(st))throw bad('That change is not allowed.');
+  if(st==='Completed'){const[its]=await c.query('SELECT medicine_id,medicine_name,quantity FROM booking_items WHERE booking_id=?',[b.id]);
+   for(const i of its){const[x]=await c.query('UPDATE medicines SET quantity=quantity-? WHERE id=? AND drugstore_id=? AND quantity>=?',[i.quantity,i.medicine_id,d,i.quantity]);if(!x.affectedRows)throw bad('Not enough stock for '+i.medicine_name+'.');await move(q.u,i.medicine_name,'out',i.quantity,'Booking '+ref(b.id)+' completed',c)}}
+  await c.query('UPDATE bookings SET status=? WHERE id=?',[st,b.id])});r.json({ok:1})}));
 app.get('/api/health',(q,r)=>r.json({ok:1}));
 app.use((q,r)=>r.status(404).json({error:'Not found.'}));
 app.use((e,q,r,n)=>r.status(400).json({error:'Bad request.'}));
