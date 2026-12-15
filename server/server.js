@@ -18,7 +18,7 @@ const auth=roles=>w(async(q,r,n)=>{let p;try{p=jwt.verify((q.headers.authorizati
  if(roles&&!roles.includes(u.role))throw bad('Your role is not allowed to do that.',403);
  q.u=u;n()});
 const ANY=auth(),E=auth(['Admin','Pharmacist','Inventory Staff']),A=auth(['Admin']);
-const getStore=async d=>(await pool.query('SELECT name FROM drugstores WHERE id=?',[d]))[0][0];
+const getStore=async d=>(await pool.query('SELECT name,status,lto_expiry FROM drugstores WHERE id=?',[d]))[0][0];
 const authLimit=rateLimit({windowMs:15*60*1000,max:30,message:{error:'Too many attempts. Try again in 15 minutes.'}});
 const tx=async f=>{const c=await pool.getConnection();try{await c.beginTransaction();const x=await f(c);await c.commit();return x}catch(e){await c.rollback();throw e}finally{c.release()}};
 const move=(u,name,type,qty,reason,c=pool)=>c.query('INSERT INTO stock_logs(drugstore_id,medicine_name,type,quantity,reason,user_id,user_name) VALUES(?,?,?,?,?,?,?)',[u.drugstore_id,name,type,qty,reason,u.id,u.name]);
@@ -30,13 +30,18 @@ const clean=b=>{const m={brand:String(b.brand||'').trim(),generic:String(b.gener
 const toMed=r=>({id:r.id,brand:r.brand_name,generic:r.generic_name,strength:r.strength,form:r.dosage_form,batch:r.batch_no,qty:r.quantity,reorder:r.reorder_level,expiry:r.expiry_date,price:Number(r.price||0),rx:!!r.rx});
 const utc=t=>new Date(String(t).replace(' ','T')+'Z').toISOString();
 
+const OWNER=String(process.env.OWNER_EMAIL||'').toLowerCase(),isOwner=e=>!!OWNER&&String(e).toLowerCase()===OWNER,OWN=[ANY,(q,r,n)=>isOwner(q.u.email)?n():r.status(403).json({error:'Only the system owner can do that.'})];
+const today=()=>new Date(Date.now()+288e5).toISOString().slice(0,10);
 // ---- auth
 app.post('/api/auth/register',authLimit,w(async(q,r)=>{const{store,name,password}=q.body,email=String(q.body.email||'').toLowerCase();
  if(q.body.consent!==true)throw bad('Please agree to the data privacy notice to register.');
  if(!store||!name||!/\S+@\S+\.\S+/.test(email)||String(password||'').length<8)throw bad('Enter the drugstore name, your name, a valid email and a password of at least 8 characters.');
+ const ad=String(q.body.address||'').trim().slice(0,200),ph=String(q.body.phone||'').replace(/\D/g,''),lto=String(q.body.lto||'').trim().slice(0,60),lx=String(q.body.ltoExpiry||''),pn=String(q.body.pharmacist||'').trim().slice(0,100),prc=String(q.body.prc||'').trim().slice(0,40);
+ if(!ad||ph.length<7||ph.length>12||!lto||!/^\d{4}-\d{2}-\d{2}$/.test(lx)||!pn||!prc)throw bad('Enter the drugstore address and phone number, the FDA LTO number and expiry date, and the pharmacist name and PRC license number.');
+ if(lx<today())throw bad('The LTO has expired. Renew it before registering.');
  const hash=await bcrypt.hash(String(password),12);
  const id=await tx(async c=>{const[x]=await c.query('SELECT id FROM profiles WHERE email=?',[email]);if(x.length)throw bad('That email already has an account.',409);
-  const[s]=await c.query('INSERT INTO drugstores(name) VALUES(?)',[String(store).trim()]);
+  const[s]=await c.query('INSERT INTO drugstores(name,address,phone,lto_number,lto_expiry,pharmacist_name,prc_number) VALUES(?,?,?,?,?,?,?)',[String(store).trim(),ad,ph,lto,lx,pn,prc]);
   const[p]=await c.query('INSERT INTO profiles(drugstore_id,name,email,password_hash,role,consent_at) VALUES(?,?,?,?,?,UTC_TIMESTAMP())',[s.insertId,String(name).trim(),email,hash,'Admin']);return p.insertId});
  r.json({token:sign(id)})}));
 app.post('/api/auth/login',authLimit,w(async(q,r)=>{const[[u]]=await pool.query('SELECT id,password_hash FROM profiles WHERE email=?',[String(q.body.email||'').toLowerCase()]);
@@ -50,7 +55,7 @@ app.get('/api/state',ANY,w(async(q,r)=>{const d=q.u.drugstore_id,role=q.u.role,p
  const log=priv?(await pool.query('SELECT * FROM stock_logs WHERE drugstore_id=? ORDER BY id DESC LIMIT 500',[d]))[0].map(x=>({id:x.id,at:utc(x.created_at),med:x.medicine_name,type:x.type,qty:x.quantity,reason:x.reason,by:x.user_name})):[];
  const wo=edit?(await pool.query('SELECT * FROM write_offs WHERE drugstore_id=? ORDER BY id DESC',[d]))[0].map(x=>({...toMed(x),woAt:utc(x.written_off_at)})):[];
  const ref=(await pool.query('SELECT brand_name,generic_name FROM generic_reference ORDER BY brand_name'))[0].map(x=>({brand:x.brand_name,generic:x.generic_name}));
- r.json({me:{id:q.u.id,name:q.u.name,email:q.u.email,role},store:{name:s.name},meds,users,log,wo,ref})}));
+ r.json({me:{id:q.u.id,name:q.u.name,email:q.u.email,role,owner:isOwner(q.u.email)},store:{name:s.name,status:s.status,ltoExpiry:s.lto_expiry},meds,users,log,wo,ref})}));
 
 // ---- medicines
 app.post('/api/medicines',E,w(async(q,r)=>{const d=q.u.drugstore_id,m=clean(q.body);
@@ -83,14 +88,14 @@ app.delete('/api/users/:id',A,w(async(q,r)=>{if(+q.params.id===q.u.id)throw bad(
 
 // ---- customer bookings (public) and booking management (staff). Payment is a mockup: nothing is charged or stored.
 const pubLimit=rateLimit({windowMs:15*60*1000,max:40,message:{error:'Too many requests. Try again later.'}}),BK=auth(['Admin','Pharmacist','Pharmacy Assistant']),METHODS=['pickup','gcash','card'],ref=id=>'B'+String(id).padStart(5,'0');
-app.get('/api/public/stores',pubLimit,w(async(q,r)=>r.json((await pool.query('SELECT id,name FROM drugstores ORDER BY name'))[0])));
+app.get('/api/public/stores',pubLimit,w(async(q,r)=>r.json((await pool.query("SELECT id,name,address,lto_number,lto_expiry FROM drugstores WHERE status='verified' AND lto_expiry>=? ORDER BY name",[today()]))[0].map(x=>({id:x.id,name:x.name,address:x.address,lto:x.lto_number,ltoExpiry:x.lto_expiry})))));
 const schLimit=rateLimit({windowMs:15*60*1000,max:300,message:{error:'Too many searches. Try again later.'}});
 app.get('/api/public/stores/:id/medicines',schLimit,w(async(q,r)=>{const t=String(q.query.search||'').trim().slice(0,50);if(t.length<2)return r.json([]);const like='%'+t.replace(/[\\%_]/g,'\\$&')+'%';
- r.json((await pool.query('SELECT id,brand_name,generic_name,strength,dosage_form,price,rx,LEAST(quantity,20) mx FROM medicines WHERE drugstore_id=? AND quantity>0 AND expiry_date>=CURDATE() AND (brand_name LIKE ? OR generic_name LIKE ?) ORDER BY brand_name LIMIT 10',[+q.params.id,like,like]))[0].map(x=>({id:x.id,name:x.brand_name+' '+x.strength,generic:x.generic_name,form:x.dosage_form,price:Number(x.price),rx:!!x.rx,max:x.mx})))}));
+ r.json((await pool.query('SELECT id,brand_name,generic_name,strength,dosage_form,price,rx,LEAST(quantity,20) mx FROM medicines WHERE drugstore_id=? AND EXISTS(SELECT 1 FROM drugstores d WHERE d.id=medicines.drugstore_id AND d.status=\'verified\' AND d.lto_expiry>=CURDATE()) AND quantity>0 AND expiry_date>=CURDATE() AND (brand_name LIKE ? OR generic_name LIKE ?) ORDER BY brand_name LIMIT 10',[+q.params.id,like,like]))[0].map(x=>({id:x.id,name:x.brand_name+' '+x.strength,generic:x.generic_name,form:x.dosage_form,price:Number(x.price),rx:!!x.rx,max:x.mx})))}));
 app.post('/api/public/bookings',pubLimit,w(async(q,r)=>{const b=q.body,d=+b.store_id,name=String(b.name||'').trim().slice(0,100),contact=String(b.contact||'').replace(/\D/g,''),note=String(b.note||'').trim().slice(0,200),pm=b.method,pd=String(b.pickup||''),items=Array.isArray(b.items)?b.items:[];
  if(b.consent!==true)throw bad('Please agree to the data privacy notice.');
  if(!d||!name||!/^(09\d{9}|639\d{9})$/.test(contact)||!METHODS.includes(pm)||!/^\d{4}-\d{2}-\d{2}$/.test(pd)||pd<new Date(Date.now()+288e5).toISOString().slice(0,10)||!items.length||items.length>10)throw bad('Check your name, pickup date and medicines. The contact number must be a Philippine mobile number: 11 digits starting with 09, or 12 digits starting with 639.');
- const id=await tx(async c=>{const[[s]]=await c.query('SELECT id FROM drugstores WHERE id=?',[d]);if(!s)throw bad('Drugstore not found.',404);const rows=[];
+ const id=await tx(async c=>{const[[s]]=await c.query("SELECT id FROM drugstores WHERE id=? AND status='verified' AND lto_expiry>=CURDATE()",[d]);if(!s)throw bad('Drugstore not found.',404);const rows=[];
   for(const it of items){const n=Number(it.qty),[[m]]=await c.query('SELECT id,brand_name,strength,quantity,price,rx FROM medicines WHERE id=? AND drugstore_id=? AND expiry_date>=CURDATE()',[+it.id,d]);
    if(!m||!Number.isInteger(n)||n<1||n>20||n>m.quantity)throw bad('A medicine you chose is not available in that quantity.');rows.push([m.id,m.brand_name+' '+m.strength,n,Number(m.price),m.rx?1:0])}
   if(rows.some(x=>x[4])&&b.rx_ack!==true)throw bad('Please confirm that you will bring a valid prescription.');
@@ -106,6 +111,13 @@ app.put('/api/bookings/:id',BK,w(async(q,r)=>{const st=q.body.status,d=q.u.drugs
   if(st==='Completed'){const[its]=await c.query('SELECT medicine_id,medicine_name,quantity FROM booking_items WHERE booking_id=?',[b.id]);
    for(const i of its){const[x]=await c.query('UPDATE medicines SET quantity=quantity-? WHERE id=? AND drugstore_id=? AND quantity>=?',[i.quantity,i.medicine_id,d,i.quantity]);if(!x.affectedRows)throw bad('Not enough stock for '+i.medicine_name+'.');await move(q.u,i.medicine_name,'out',i.quantity,'Booking '+ref(b.id)+' completed',c)}}
   await c.query('UPDATE bookings SET status=? WHERE id=?',[st,b.id])});r.json({ok:1})}));
+app.post('/api/public/reports',pubLimit,w(async(q,r)=>{const d=+q.body.store_id,m=String(q.body.message||'').trim().slice(0,300);if(!d||m.length<5)throw bad('Please describe the problem (at least 5 letters).');
+ const[[x]]=await pool.query('SELECT id FROM drugstores WHERE id=?',[d]);if(!x)throw bad('Drugstore not found.',404);await pool.query('INSERT INTO store_reports(drugstore_id,message) VALUES(?,?)',[d,m]);r.json({ok:1})}));
+app.get('/api/owner/stores',OWN,w(async(q,r)=>r.json((await pool.query("SELECT d.*,(SELECT email FROM profiles WHERE drugstore_id=d.id AND role='Admin' ORDER BY id LIMIT 1) email FROM drugstores d ORDER BY d.id DESC"))[0].map(x=>({id:x.id,name:x.name,email:x.email,address:x.address,phone:x.phone,lto:x.lto_number,ltoExpiry:x.lto_expiry,pharmacist:x.pharmacist_name,prc:x.prc_number,status:x.status,at:utc(x.created_at)})))));
+app.put('/api/owner/stores/:id',OWN,w(async(q,r)=>{const st=q.body.status;if(!['verified','rejected','pending'].includes(st))throw bad('Invalid status.');
+ const[[x]]=await pool.query('SELECT lto_expiry FROM drugstores WHERE id=?',[+q.params.id]);if(!x)throw bad('Not found.',404);if(st==='verified'&&(!x.lto_expiry||x.lto_expiry<today()))throw bad('The LTO expiry date is missing or already passed.');
+ await pool.query('UPDATE drugstores SET status=?,verified_at=IF(?=\'verified\',UTC_TIMESTAMP(),NULL) WHERE id=?',[st,st,+q.params.id]);r.json({ok:1})}));
+app.get('/api/owner/reports',OWN,w(async(q,r)=>r.json((await pool.query('SELECT r.id,r.message,r.created_at,d.name FROM store_reports r JOIN drugstores d ON d.id=r.drugstore_id ORDER BY r.id DESC LIMIT 100'))[0].map(x=>({id:x.id,name:x.name,message:x.message,at:utc(x.created_at)})))));
 app.get('/api/health',(q,r)=>r.json({ok:1}));
 app.use((q,r)=>r.status(404).json({error:'Not found.'}));
 app.use((e,q,r,n)=>r.status(400).json({error:'Bad request.'}));
