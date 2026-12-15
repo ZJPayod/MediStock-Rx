@@ -43,7 +43,7 @@ const APP_NAME='MediStock Rx';
 const DEMO_PASSWORD='demo123';
 /* Leave API_URL empty to run the offline demo (data stays in the browser).
    After deploying the API on Render, set it, e.g. 'https://medistock-api.onrender.com' (no trailing slash). */
-const API_URL='';
+const API_URL='https://medistock-rx.onrender.com';
 const live=!!API_URL;
 /* Starter brand-to-generic list for the offline demo. The live app loads it from the database (generic_reference). */
 const REF=[['Biogesic','Paracetamol'],['Tempra','Paracetamol'],['Medicol','Ibuprofen'],['Dolfenal','Mefenamic acid'],['Cozaar','Losartan'],['Glucophage','Metformin'],['Zyrtec','Cetirizine'],['Amoxil','Amoxicillin'],['Losec','Omeprazole'],['Norvasc','Amlodipine'],['Lipitor','Atorvastatin'],['Ventolin','Salbutamol'],['Mucosolvan','Ambroxol'],['Diatabs','Loperamide'],['Claritin','Loratadine']].map(x=>({brand:x[0],generic:x[1]}));
